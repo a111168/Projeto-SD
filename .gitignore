@@ -1,0 +1,15 @@
+# Compiled Java classes and build output
+bin/
+*.class
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+*.swp
+*~
