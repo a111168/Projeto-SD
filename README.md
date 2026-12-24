@@ -20,8 +20,8 @@ Projeto-SD/
 
 ## Fases de Desenvolvimento
 
-1. **Protocolo e cliente** *(atual)* — Protocolo binário (`Data[Input|Output]Stream`), conexão única TCP com framing/tags, desmultiplexador e biblioteca cliente concorrente.
-2. **Servidor, autenticação e tokens** — Registo/login (utilizador e admin), limites de tokens ($T$, $L_C$, $L_I$), janelas de utilização, notificações de bloqueio/retoma e proteção contra clientes lentos.
+1. **Protocolo e cliente** *(concluída)* — Protocolo binário (`Data[Input|Output]Stream`), modelos/DTOs de estado e agentes, validação estrutural de DAGs, conexão única TCP com framing/tags, desmultiplexador e biblioteca cliente concorrente com todas as 10 operações e testes da Fase 1.
+2. **Servidor, autenticação e tokens** *(próxima)* — Registo/login (utilizador e admin), limites de tokens ($T$, $L_C$, $L_I$), janelas de utilização, notificações de bloqueio/retoma e proteção contra clientes lentos.
 3. **Grafos e agentes** — Execução de DAGs, pool de $N$ conexões reutilizáveis por agente, registo/remoção segura de agentes e otimização de comunicação local (funcionalidade avançada).
 4. **Testes e desempenho** — Cenários de carga, escalabilidade, robustez (cliente que não lê respostas) e análise para o relatório.
 
@@ -37,6 +37,7 @@ Projeto-SD/
 ```bash
 make help
 make compile
+make test-phase1
 make clean
 make run-agent AGENT_TYPE=A AGENT_PORT=9001 AGENT_MAX=2
 make run-agent-client AGENT_HOST=localhost AGENT_PORT=9001

@@ -14,6 +14,9 @@ public enum ErrorCode {
     AGENT_ALREADY_REMOVING((byte) 8),
     ENTITY_NOT_FOUND((byte) 9),
     INTERNAL_ERROR((byte) 10),
+    INVALID_ARGUMENT((byte) 11),
+    AGENT_CONNECTION_FAILED((byte) 12),
+    ALREADY_AUTHENTICATED((byte) 13),
     UNKNOWN((byte) 127);
 
     private final byte code;

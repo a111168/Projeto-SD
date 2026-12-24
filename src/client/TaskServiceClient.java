@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
+import protocol.AdminStatus;
+import protocol.ClientStatus;
 import protocol.ErrorCode;
 import protocol.MessageType;
 import protocol.Notification;
@@ -18,7 +20,7 @@ import protocol.TaggedConnection;
 import protocol.TaskGraph;
 
 /**
- * Início da biblioteca cliente (independente da UI).
+ * Biblioteca cliente (independente da interface com o utilizador).
  *
  * Mantém uma única ligação TCP ao servidor de coordenação através de um Demultiplexer,
  * suportando múltiplas threads concorrentes a submeter pedidos e uma thread dedicada
@@ -38,6 +40,9 @@ public final class TaskServiceClient implements AutoCloseable {
     }
 
     public TaskServiceClient(String host, int port, NotificationListener listener) throws IOException {
+        requireNonEmpty(host, "host");
+        validatePort(port);
+
         this.notificationListener = listener;
         Socket socket = new Socket(host, port);
         try {
@@ -59,6 +64,18 @@ public final class TaskServiceClient implements AutoCloseable {
             this.notificationListener = listener;
         } finally {
             listenerLock.unlock();
+        }
+    }
+
+    private static void requireNonEmpty(String value, String fieldName) {
+        if (value == null || value.isEmpty()) {
+            throw new IllegalArgumentException(fieldName + " não pode ser null ou vazio");
+        }
+    }
+
+    private static void validatePort(int port) {
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Porto inválido: " + port);
         }
     }
 
@@ -122,6 +139,10 @@ public final class TaskServiceClient implements AutoCloseable {
 
     public void register(String username, String password, String institution)
             throws IOException, ServiceException, InterruptedException {
+        requireNonEmpty(username, "username");
+        requireNonEmpty(password, "password");
+        requireNonEmpty(institution, "institution");
+
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(baos);
         out.writeByte(MessageType.REGISTER);
@@ -135,6 +156,10 @@ public final class TaskServiceClient implements AutoCloseable {
 
     public void login(String username, String password, String institution)
             throws IOException, ServiceException, InterruptedException {
+        requireNonEmpty(username, "username");
+        requireNonEmpty(password, "password");
+        requireNonEmpty(institution, "institution");
+
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(baos);
         out.writeByte(MessageType.LOGIN);
@@ -148,6 +173,9 @@ public final class TaskServiceClient implements AutoCloseable {
 
     public void adminLogin(String username, String password)
             throws IOException, ServiceException, InterruptedException {
+        requireNonEmpty(username, "username");
+        requireNonEmpty(password, "password");
+
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(baos);
         out.writeByte(MessageType.ADMIN_LOGIN);
@@ -163,6 +191,10 @@ public final class TaskServiceClient implements AutoCloseable {
         if (graph == null) {
             throw new IllegalArgumentException("O grafo da tarefa não pode ser null");
         }
+        if (input == null) {
+            throw new IllegalArgumentException("A lista de input não pode ser null");
+        }
+
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(baos);
         out.writeByte(MessageType.SUBMIT_TASK);
@@ -174,13 +206,90 @@ public final class TaskServiceClient implements AutoCloseable {
         return ProtocolIO.readStringList(resp);
     }
 
-    // Próximos passos da Parte 1 (seguindo exatamente o mesmo padrão de sendRequest):
-    // - getClientStatus()
-    // - getAdminStatus()
-    // - addAgent(type, host, port, maxConcurrent)
-    // - removeAgent(agentId)
-    // - startNewClientWindow(username)
-    // - startNewInstitutionWindow(institution)
+    public ClientStatus getClientStatus()
+            throws IOException, ServiceException, InterruptedException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(baos);
+        out.writeByte(MessageType.CLIENT_STATUS);
+        out.flush();
+
+        DataInputStream resp = sendRequest(baos.toByteArray());
+        return ClientStatus.deserialize(resp);
+    }
+
+    public AdminStatus getAdminStatus()
+            throws IOException, ServiceException, InterruptedException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(baos);
+        out.writeByte(MessageType.ADMIN_STATUS);
+        out.flush();
+
+        DataInputStream resp = sendRequest(baos.toByteArray());
+        return AdminStatus.deserialize(resp);
+    }
+
+    public int addAgent(String stepType, String host, int port, int maxConcurrent)
+            throws IOException, ServiceException, InterruptedException {
+        requireNonEmpty(stepType, "stepType");
+        requireNonEmpty(host, "host");
+        validatePort(port);
+        if (maxConcurrent <= 0) {
+            throw new IllegalArgumentException("maxConcurrent tem de ser positivo: " + maxConcurrent);
+        }
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(baos);
+        out.writeByte(MessageType.ADD_AGENT);
+        ProtocolIO.writeString(out, stepType);
+        ProtocolIO.writeString(out, host);
+        out.writeInt(port);
+        out.writeInt(maxConcurrent);
+        out.flush();
+
+        DataInputStream resp = sendRequest(baos.toByteArray());
+        return resp.readInt();
+    }
+
+    public void removeAgent(int agentId)
+            throws IOException, ServiceException, InterruptedException {
+        if (agentId < 0) {
+            throw new IllegalArgumentException("agentId inválido: " + agentId);
+        }
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(baos);
+        out.writeByte(MessageType.REMOVE_AGENT);
+        out.writeInt(agentId);
+        out.flush();
+
+        sendRequest(baos.toByteArray());
+    }
+
+    public void startNewClientWindow(String username)
+            throws IOException, ServiceException, InterruptedException {
+        requireNonEmpty(username, "username");
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(baos);
+        out.writeByte(MessageType.NEW_CLIENT_WINDOW);
+        ProtocolIO.writeString(out, username);
+        out.flush();
+
+        sendRequest(baos.toByteArray());
+    }
+
+    public void startNewInstitutionWindow(String institution)
+            throws IOException, ServiceException, InterruptedException {
+        requireNonEmpty(institution, "institution");
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(baos);
+        out.writeByte(MessageType.NEW_INSTITUTION_WINDOW);
+        ProtocolIO.writeString(out, institution);
+        out.flush();
+
+        sendRequest(baos.toByteArray());
+    }
 
     @Override
     public void close() throws IOException {

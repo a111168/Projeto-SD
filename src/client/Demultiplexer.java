@@ -4,8 +4,10 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -34,6 +36,7 @@ public final class Demultiplexer implements AutoCloseable {
     private final TaggedConnection conn;
     private final Lock lock = new ReentrantLock();
     private final Map<Integer, Entry> entries = new HashMap<>();
+    private final Set<Integer> cancelledTags = new HashSet<>();
     private IOException exception = null;
     private boolean closed = false;
     private Thread readerThread;
@@ -70,7 +73,11 @@ public final class Demultiplexer implements AutoCloseable {
                 Frame frame = conn.receive(); // Fora do lock do mapa!
                 lock.lock();
                 try {
-                    Entry entry = getOrCreateEntry(frame.getTag());
+                    int tag = frame.getTag();
+                    if (tag != MessageType.NOTIFICATION_TAG && cancelledTags.remove(tag)) {
+                        continue;
+                    }
+                    Entry entry = getOrCreateEntry(tag);
                     entry.queue.add(frame.getData());
                     entry.cond.signal();
                 } finally {
@@ -113,6 +120,15 @@ public final class Demultiplexer implements AutoCloseable {
                     throw exception;
                 }
                 throw new EOFException("Ligação fechada");
+            } catch (InterruptedException ie) {
+                if (tag != MessageType.NOTIFICATION_TAG) {
+                    if (entry.queue.isEmpty() && entry.waiters == 1 && exception == null && !closed) {
+                        cancelledTags.add(tag);
+                    } else if (entry.waiters == 1) {
+                        entry.queue.clear();
+                    }
+                }
+                throw ie;
             } finally {
                 entry.waiters--;
                 if (tag != MessageType.NOTIFICATION_TAG
@@ -131,6 +147,7 @@ public final class Demultiplexer implements AutoCloseable {
         lock.lock();
         try {
             closed = true;
+            cancelledTags.clear();
             for (Entry entry : entries.values()) {
                 entry.cond.signalAll();
             }

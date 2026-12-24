@@ -7,9 +7,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 
 /**
  * Representação e serialização binária de um grafo dirigido acíclico (DAG) de etapas.
@@ -81,9 +83,18 @@ public final class TaskGraph {
         return exitStepId;
     }
 
+    public Set<String> getStepTypes() {
+        return Collections.unmodifiableSet(new HashSet<>(steps.values()));
+    }
+
     /**
-     * Valida estruturalmente o grafo: presença de entrada/saída, arestas válidas,
-     * grau de entrada 0 na etapa inicial e ausência de ciclos (DAG).
+     * Valida estruturalmente o grafo:
+     * - não vazio, com etapa de entrada e etapa de saída válidas;
+     * - arestas entre etapas existentes, sem auto-ciclos nem duplicados;
+     * - exatamente uma etapa sem dependências anteriores (a etapa de entrada);
+     * - etapa de saída sem dependências posteriores;
+     * - ausência de ciclos (ordenação topológica de Kahn);
+     * - todas as etapas alcançáveis a partir da entrada e com caminho até à saída.
      */
     public void validate() {
         if (steps.isEmpty()) {
@@ -97,10 +108,12 @@ public final class TaskGraph {
         }
 
         Map<Integer, Integer> inDegree = new HashMap<>();
-        Map<Integer, List<Integer>> adj = new HashMap<>();
+        Map<Integer, Set<Integer>> adj = new HashMap<>();
+        Map<Integer, List<Integer>> revAdj = new HashMap<>();
         for (Integer id : steps.keySet()) {
             inDegree.put(id, 0);
-            adj.put(id, new ArrayList<>());
+            adj.put(id, new HashSet<>());
+            revAdj.put(id, new ArrayList<>());
         }
 
         for (Edge edge : edges) {
@@ -112,21 +125,30 @@ public final class TaskGraph {
             if (from == to) {
                 throw new IllegalArgumentException("Auto-ciclo detetado na etapa: " + from);
             }
-            adj.get(from).add(to);
+            if (!adj.get(from).add(to)) {
+                throw new IllegalArgumentException("Aresta duplicada detetada: " + from + " -> " + to);
+            }
+            revAdj.get(to).add(from);
             inDegree.put(to, inDegree.get(to) + 1);
         }
 
         if (inDegree.get(entryStepId) != 0) {
             throw new IllegalArgumentException("A etapa de entrada não pode ter dependências anteriores");
         }
+        if (!adj.get(exitStepId).isEmpty()) {
+            throw new IllegalArgumentException("A etapa de saída não pode ter arestas de saída");
+        }
 
-        // Ordenação topológica (Kahn) para garantir que não existem ciclos
-        Queue<Integer> ready = new ArrayDeque<>();
         for (Map.Entry<Integer, Integer> entry : inDegree.entrySet()) {
-            if (entry.getValue() == 0) {
-                ready.add(entry.getKey());
+            if (entry.getValue() == 0 && !entry.getKey().equals(entryStepId)) {
+                throw new IllegalArgumentException(
+                        "Etapa sem dependências anteriores diferente da entrada: " + entry.getKey());
             }
         }
+
+        // Ordenação topológica (Kahn) para garantir ausência de ciclos e alcance a partir da entrada
+        Queue<Integer> ready = new ArrayDeque<>();
+        ready.add(entryStepId);
 
         int visited = 0;
         while (!ready.isEmpty()) {
@@ -142,7 +164,25 @@ public final class TaskGraph {
         }
 
         if (visited != steps.size()) {
-            throw new IllegalArgumentException("O grafo contém ciclos (não é um DAG)");
+            throw new IllegalArgumentException("O grafo contém ciclos ou etapas inalcançáveis a partir da entrada");
+        }
+
+        // Verificar no grafo invertido que todas as etapas têm caminho até à etapa de saída
+        Set<Integer> canReachExit = new HashSet<>();
+        Queue<Integer> revQueue = new ArrayDeque<>();
+        canReachExit.add(exitStepId);
+        revQueue.add(exitStepId);
+        while (!revQueue.isEmpty()) {
+            int current = revQueue.poll();
+            for (int prev : revAdj.get(current)) {
+                if (canReachExit.add(prev)) {
+                    revQueue.add(prev);
+                }
+            }
+        }
+
+        if (canReachExit.size() != steps.size()) {
+            throw new IllegalArgumentException("Existem etapas sem caminho até à etapa de saída");
         }
     }
 
@@ -164,6 +204,10 @@ public final class TaskGraph {
         out.writeInt(exitStepId);
     }
 
+    /**
+     * Desserializa o grafo sem validar a estrutura de DAG, para que o servidor possa
+     * chamar {@link #validate()} e devolver {@link ErrorCode#INVALID_DAG} em caso de erro lógico.
+     */
     public static TaskGraph deserialize(DataInputStream in) throws IOException {
         TaskGraph graph = new TaskGraph();
 
@@ -194,5 +238,13 @@ public final class TaskGraph {
         graph.setEntryStep(in.readInt());
         graph.setExitStep(in.readInt());
         return graph;
+    }
+
+    @Override
+    public String toString() {
+        return "TaskGraph{steps=" + steps
+                + ", edges=" + edges.size()
+                + ", entry=" + entryStepId
+                + ", exit=" + exitStepId + "}";
     }
 }
