@@ -16,6 +16,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * em simultâneo sobre a mesma ligação TCP sem misturar bytes de frames diferentes.
  */
 public final class TaggedConnection implements AutoCloseable {
+    /** Tamanho máximo dos dados de um frame, para um tamanho inválido não esgotar a memória. */
+    public static final int MAX_FRAME_SIZE = 16 * 1024 * 1024;
+
     private final Socket socket;
     private final DataInputStream in;
     private final DataOutputStream out;
@@ -34,6 +37,9 @@ public final class TaggedConnection implements AutoCloseable {
 
     public void send(int tag, byte[] data) throws IOException {
         byte[] payload = (data != null) ? data : new byte[0];
+        if (payload.length > MAX_FRAME_SIZE) {
+            throw new IOException("Mensagem demasiado grande: " + payload.length + " bytes");
+        }
         writeLock.lock();
         try {
             out.writeInt(tag);
@@ -46,11 +52,16 @@ public final class TaggedConnection implements AutoCloseable {
     }
 
     public Frame receive() throws IOException {
+        return receive(MAX_FRAME_SIZE);
+    }
+
+    /** Recebe um frame, rejeitando-o antes de reservar memória se exceder maxSize. */
+    public Frame receive(int maxSize) throws IOException {
         readLock.lock();
         try {
             int tag = in.readInt();
             int len = in.readInt();
-            if (len < 0) {
+            if (len < 0 || len > maxSize) {
                 throw new IOException("Tamanho de frame inválido: " + len);
             }
             byte[] data = new byte[len];

@@ -28,7 +28,7 @@ public final class ProtocolIO {
 
     public static String readString(DataInputStream in) throws IOException {
         int len = in.readInt();
-        if (len < 0) {
+        if (len < 0 || len > TaggedConnection.MAX_FRAME_SIZE) {
             throw new IOException("Tamanho de String inválido: " + len);
         }
         byte[] bytes = new byte[len];
@@ -51,10 +51,12 @@ public final class ProtocolIO {
         if (count < 0) {
             throw new IOException("Tamanho de lista inválido: " + count);
         }
-        List<String> list = new ArrayList<>(count);
+        // Sem capacidade inicial: count vem da rede e pode ser falso.
+        List<String> list = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             list.add(readString(in));
         }
         return list;
     }
 }
+
